@@ -47,13 +47,15 @@ export const DriveProvider = ({ children }) => {
 
   // Save a round schedule, auto-generate questions, and mark as allocated
   const saveRoundSchedule = (driveId, roundId, config) => {
-    // Auto-generate questions based on selected topics
     const isCodingRound = roundId === '2';
-    const totalCount = isCodingRound 
-      ? Number(config.numQuestions || 2) 
-      : Number(config.totalQuestions || 30);
-      
-    const questions = generateQuestions(config.topics || {}, totalCount);
+    // For coding rounds: respect numQuestions. For MCQ rounds: respect totalQuestions.
+    const numQuestionsForCoding = Math.max(1, Number(config.numQuestions) || 1);
+    const numQuestionsForMcq   = Math.max(1, Number(config.totalQuestions) || 30);
+    const totalCount = isCodingRound ? numQuestionsForCoding : numQuestionsForMcq;
+
+    // For coding rounds, only pull coding-type questions from the bank.
+    // For MCQ rounds, pull everything.
+    const questions = generateQuestions(config.topics || {}, totalCount, isCodingRound);
 
     const schedule = {
       ...config,
@@ -62,7 +64,9 @@ export const DriveProvider = ({ children }) => {
       roundName: ROUND_NAMES[roundId] || `Round ${roundId}`,
       scheduledAt: new Date().toISOString(),
       allocated: true,
-      questions, // auto-generated questions stored here
+      // Always persist numQuestions so CandidateCodingEnv can enforce the cap
+      numQuestions: numQuestionsForCoding,
+      questions, // generated and capped questions stored here
     };
 
     const updated = {

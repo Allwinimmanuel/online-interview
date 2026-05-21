@@ -93,7 +93,12 @@ export default function CandidateCodingEnv() {
   const questions  = activeSchedule?.questions || [];
   const hasCoding  = questions.some(q => q.type === 'coding');
   const examType   = hasCoding ? 'coding' : 'mcq';
-  const codingQs   = questions.filter(q => q.type === 'coding');
+
+  // Enforce the interviewer's numQuestions cap — prevents stale localStorage
+  // from showing more questions than the interviewer actually configured.
+  const allCodingQs = questions.filter(q => q.type === 'coding');
+  const configuredCount = Number(activeSchedule?.numQuestions) || allCodingQs.length;
+  const codingQs   = allCodingQs.slice(0, configuredCount);
 
   // ── Restore persisted state ────────────────────────────────────────────────
   const getPersistedIdx  = () => Number(localStorage.getItem(key(driveId, roundId, 'idx'))  || 0);

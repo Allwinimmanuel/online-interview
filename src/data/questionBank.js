@@ -186,7 +186,9 @@ export const QUESTION_BANK = {
 };
 
 // ─── QUESTION GENERATOR ───────────────────────────────────────────────────────
-export function generateQuestions(selectedTopics, totalCount = 10) {
+// codingOnly=true → only return type==='coding' questions (used for Round 2)
+// codingOnly=false → return all question types (used for MCQ aptitude rounds)
+export function generateQuestions(selectedTopics, totalCount = 10, codingOnly = false) {
   const allQuestions = [];
 
   // Collect from all selected topics
@@ -198,9 +200,14 @@ export function generateQuestions(selectedTopics, totalCount = 10) {
 
   if (allQuestions.length === 0) return [];
 
-  // Shuffle
-  const shuffled = [...allQuestions].sort(() => Math.random() - 0.5);
+  // For coding rounds, only keep coding-type questions (exclude SQL MCQs etc.)
+  const filtered = codingOnly
+    ? allQuestions.filter(q => q.type === 'coding')
+    : allQuestions;
 
-  // Return up to totalCount, or all if fewer available
+  if (filtered.length === 0) return [];
+
+  // Shuffle and return exactly totalCount questions (or fewer if bank is small)
+  const shuffled = [...filtered].sort(() => Math.random() - 0.5);
   return shuffled.slice(0, Math.min(totalCount, shuffled.length));
 }
