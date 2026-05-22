@@ -1,5 +1,5 @@
 import { createContext, useContext, useState } from 'react';
-import { generateQuestions } from '../data/questionBank';
+import { generateQuestions, generateTechnicalMCQ } from '../data/questionBank';
 
 const DriveContext = createContext(null);
 
@@ -47,15 +47,21 @@ export const DriveProvider = ({ children }) => {
 
   // Save a round schedule, auto-generate questions, and mark as allocated
   const saveRoundSchedule = (driveId, roundId, config) => {
-    const isCodingRound = roundId === '2';
-    // For coding rounds: respect numQuestions. For MCQ rounds: respect totalQuestions.
-    const numQuestionsForCoding = Math.max(1, Number(config.numQuestions) || 1);
-    const numQuestionsForMcq   = Math.max(1, Number(config.totalQuestions) || 30);
+    const isCodingRound    = roundId === '2';
+    const isTechnicalAIRound = ['3', '4', '5'].includes(String(roundId));
+
+    // For coding round: use numQuestions. For all other rounds: use totalQuestions.
+    const numQuestionsForCoding = Math.max(1, Number(config.numQuestions)   || 1);
+    const numQuestionsForMcq   = Math.max(1, Number(config.totalQuestions) || 15);
     const totalCount = isCodingRound ? numQuestionsForCoding : numQuestionsForMcq;
 
-    // For coding rounds, only pull coding-type questions from the bank.
-    // For MCQ rounds, pull everything.
-    const questions = generateQuestions(config.topics || {}, totalCount, isCodingRound);
+    // Use pre-generated questions if provided (e.g. from AI preview).
+    // Otherwise fall back to the appropriate generator based on round type.
+    const questions = config.generatedQuestions ||
+      (isTechnicalAIRound
+        ? generateTechnicalMCQ(config.topics || {}, totalCount, config.difficulty)
+        : generateQuestions(config.topics || {}, totalCount, isCodingRound)
+      );
 
     const schedule = {
       ...config,
@@ -64,8 +70,8 @@ export const DriveProvider = ({ children }) => {
       roundName: ROUND_NAMES[roundId] || `Round ${roundId}`,
       scheduledAt: new Date().toISOString(),
       allocated: true,
-      // Always persist numQuestions so CandidateCodingEnv can enforce the cap
-      numQuestions: numQuestionsForCoding,
+      numQuestions: numQuestionsForCoding,   // coding round cap
+      totalQuestions: numQuestionsForMcq,    // mcq/technical round cap
       questions, // generated and capped questions stored here
     };
 
@@ -88,18 +94,27 @@ export const DriveProvider = ({ children }) => {
     const round = Number(roundId);
     if (round === 1) return true; // Round 1 is open to all
 
-    // For round N, candidate must be shortlisted in round N-1
-    const prevRoundId = String(round - 1);
-    const prevSubmission = submissions.find(
-      s => s.driveId === driveId && s.roundId === prevRoundId
-    );
-    if (!prevSubmission) return false;
-
-    // Find the candidate record and check their status
+    // Find the candidate record
     const candidate = candidates.find(
       c => c.email === candidateEmail && c.driveId === driveId
     );
-    return candidate?.status === 'Shortlisted';
+    if (!candidate) return false;
+
+    // For round N, candidate must have submitted round N-1
+    const prevRoundId = String(round - 1);
+    const candidatePrevSub = submissions.find(
+      s => s.candidateId === candidate.id && s.driveId === driveId && String(s.roundId) === prevRoundId
+    );
+    if (!candidatePrevSub) return false;
+
+    // They must be explicitly shortlisted FOR the previous round
+    const roundStatuses = candidate.roundStatuses || {};
+    if (roundStatuses[prevRoundId]) {
+      return roundStatuses[prevRoundId] === 'Shortlisted';
+    }
+    
+    // Fallback for older records
+    return candidate.status === 'Shortlisted';
   };
 
   const hasCandidateSubmittedRound = (candidateEmail, driveId, roundId) => {
@@ -142,10 +157,18 @@ export const DriveProvider = ({ children }) => {
     localStorage.setItem('mock_submissions', JSON.stringify(updated));
   };
 
-  const updateCandidateStatus = (candidateId, driveId, newStatus) => {
-    const updated = candidates.map(c =>
-      (c.id === candidateId && c.driveId === driveId) ? { ...c, status: newStatus } : c
-    );
+  const updateCandidateStatus = (candidateId, driveId, roundId, newStatus) => {
+    const updated = candidates.map(c => {
+      if (c.id === candidateId && c.driveId === driveId) {
+        const roundStatuses = c.roundStatuses || {};
+        return { 
+          ...c, 
+          status: newStatus, // keep global status for UI backward compatibility
+          roundStatuses: { ...roundStatuses, [roundId]: newStatus }
+        };
+      }
+      return c;
+    });
     setCandidates(updated);
     localStorage.setItem('mock_candidates_state', JSON.stringify(updated));
   };

@@ -22,6 +22,9 @@ export default function CandidateExamDetail() {
           activeRound = driveSchedules[id];
           break;
         }
+      } else {
+        // If not eligible for this round, cannot be eligible for subsequent rounds
+        break;
       }
     }
   }
@@ -181,13 +184,15 @@ export default function CandidateExamDetail() {
           )}
 
           {/* Proctoring Warning */}
-          <div className="flex items-start gap-2 bg-red-500/10 border border-red-500/20 rounded-xl p-3 mb-6">
-            <ShieldAlert className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-            <p className="text-xs text-slate-400 leading-relaxed">
-              <span className="text-red-400 font-bold">⚠ Proctoring Active: </span>
-              Your camera, microphone, and browser activity will be monitored throughout the exam.
-            </p>
-          </div>
+          {activeRound.cameraRequired && (
+            <div className="flex items-start gap-2 bg-red-500/10 border border-red-500/20 rounded-xl p-3 mb-6">
+              <ShieldAlert className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              <p className="text-xs text-slate-400 leading-relaxed">
+                <span className="text-red-400 font-bold">⚠ Proctoring Active: </span>
+                Your camera, microphone, and browser activity will be monitored throughout the exam.
+              </p>
+            </div>
+          )}
 
           {/* Join Button */}
           <button

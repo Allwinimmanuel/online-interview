@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Briefcase, Calendar, Users, ChevronRight, X, Search, Plus } from 'lucide-react';
+import { Briefcase, Calendar, Users, ChevronRight, X, Search, Plus, AlertCircle } from 'lucide-react';
 import { useDrives } from '../contexts/DriveContext';
+import { validateDateTime } from '../utils/validation';
 
 export default function DrivesList() {
   const { drives, addDrive } = useDrives();
@@ -10,8 +11,11 @@ export default function DrivesList() {
   const [searchQuery, setSearchQuery] = useState('');
   const [newDrive, setNewDrive] = useState({ name: '', company: '', date: '' });
 
+  const currentError = newDrive.date ? validateDateTime(newDrive.date) : null;
+
   const handleCreate = (e) => {
     e.preventDefault();
+    if (currentError) return;
     addDrive(newDrive);
     setShowModal(false);
     setNewDrive({ name: '', company: '', date: '' });
@@ -112,6 +116,13 @@ export default function DrivesList() {
             </button>
             <h2 className="text-2xl font-bold text-white mb-6">Create New Drive</h2>
 
+            {currentError && (
+              <div className="mb-4 flex items-center gap-2 text-sm text-red-400 bg-red-500/10 p-3 rounded-lg border border-red-500/20">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <p>{currentError}</p>
+              </div>
+            )}
+
             <form onSubmit={handleCreate} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-slate-300 mb-1">Drive Title</label>
@@ -131,7 +142,7 @@ export default function DrivesList() {
               </div>
               <div className="pt-4 flex gap-3">
                 <button type="button" onClick={() => setShowModal(false)} className="flex-1 px-4 py-2 bg-white/5 hover:bg-white/10 text-white rounded-lg font-medium transition-colors">Cancel</button>
-                <button type="submit" className="flex-1 px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-lg font-medium transition-colors">Create</button>
+                <button type="submit" disabled={!!currentError} className="flex-1 px-4 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:hover:bg-primary disabled:cursor-not-allowed text-white rounded-lg font-medium transition-colors">Create</button>
               </div>
             </form>
           </div>

@@ -1,16 +1,27 @@
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useDrives } from '../contexts/DriveContext';
-import { LayoutDashboard, FileText, Sun, LogOut, Calendar, ArrowRight, BookOpen, Clock, AlertCircle } from 'lucide-react';
+import { LayoutDashboard, FileText, Sun, LogOut, Calendar, ArrowRight, BookOpen, Clock, AlertCircle, XCircle } from 'lucide-react';
 
 export default function CandidateExams() {
   const { user, logout } = useAuth();
-  const { drives, roundSchedules, isCandidateEligible, hasCandidateSubmittedRound } = useDrives();
+  const { drives, roundSchedules, isCandidateEligible, hasCandidateSubmittedRound, candidates } = useDrives();
   const navigate = useNavigate();
 
   const handleLogout = () => {
     logout();
     navigate('/login');
+  };
+
+  // Check if candidate has been rejected in any round or globally
+  const isCandidateRejected = (driveId) => {
+    const candidate = candidates.find(c => c.email === user?.email && c.driveId === driveId);
+    if (!candidate) return false;
+    if (candidate.status === 'Rejected') return true;
+    if (candidate.roundStatuses) {
+      return Object.values(candidate.roundStatuses).includes('Rejected');
+    }
+    return false;
   };
 
   // For each drive, find the earliest scheduled round this candidate is eligible for and hasn't submitted yet
@@ -23,6 +34,9 @@ export default function CandidateExams() {
         if (!hasCandidateSubmittedRound(user?.email, driveId, id)) {
           return driveSchedules[id];
         }
+      } else {
+        // If not eligible for this round, they cannot skip to future rounds.
+        return null;
       }
     }
     return null;
@@ -73,6 +87,7 @@ export default function CandidateExams() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5 max-w-4xl mx-auto">
             {drives.map((drive) => {
               const activeRound = getEligibleRound(drive.id);
+              const isRejected = isCandidateRejected(drive.id);
 
               return (
                 <div key={drive.id} className="bg-[#1a2332]/70 border border-white/5 rounded-2xl p-5 hover:border-[#3b82f6]/30 hover:bg-[#1e2d45]/70 transition-all group">
@@ -82,11 +97,13 @@ export default function CandidateExams() {
                     <h2 className="text-white font-bold text-base group-hover:text-[#3b82f6] transition-colors">{drive.name}</h2>
                     <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
-                        activeRound
-                          ? 'bg-green-500/15 text-green-400 border-green-500/25'
-                          : 'bg-yellow-500/15 text-yellow-400 border-yellow-500/25'
+                        isRejected
+                          ? 'bg-red-500/15 text-red-400 border-red-500/25'
+                          : activeRound
+                            ? 'bg-green-500/15 text-green-400 border-green-500/25'
+                            : 'bg-yellow-500/15 text-yellow-400 border-yellow-500/25'
                       }`}>
-                        {activeRound ? '✓ Exam Ready' : 'Awaiting Schedule'}
+                        {isRejected ? '✖ Rejected' : activeRound ? '✓ Exam Ready' : 'Awaiting Schedule'}
                       </span>
                       <span className="text-[10px] text-slate-500">{drive.company}</span>
                     </div>
@@ -96,7 +113,12 @@ export default function CandidateExams() {
                   <div className="border-t border-white/5 pt-3 mb-4">
                     <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Active Round</p>
 
-                    {activeRound ? (
+                    {isRejected ? (
+                      <div className="flex items-center gap-2 text-xs text-red-400 py-2">
+                        <XCircle className="w-4 h-4 text-red-500/60" />
+                        You have not been shortlisted for further rounds.
+                      </div>
+                    ) : activeRound ? (
                       <div className="space-y-2">
                         <div className="flex items-center gap-2 text-sm text-slate-200 font-medium">
                           <BookOpen className="w-3.5 h-3.5 text-[#3b82f6]" />

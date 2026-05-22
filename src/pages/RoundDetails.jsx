@@ -4,31 +4,41 @@ import clsx from 'clsx';
 import { Calendar, Users, CheckCircle, LayoutDashboard, Search, FileText, Download, Save, CheckCircle2, Bell, Code2, X, ChevronDown, ChevronUp, Cpu, Clock3, ShieldCheck } from 'lucide-react';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { useDrives } from '../contexts/DriveContext';
+import { validateDateTime } from '../utils/validation';
+import { generateQuestions, generateTechnicalMCQ } from '../data/questionBank';
+import { Sparkles, Lock, Video } from 'lucide-react';
 
 // ─── SCHEDULE TAB ─────────────────────────────────────────────────────────────
 const ROUND_META = {
   '1': { label: 'Aptitude', topics: ['Quantitative Aptitude', 'Logical Reasoning', 'Verbal Ability', 'Puzzle Solving'], type: 'aptitude' },
   '2': { label: 'Coding', topics: ['Arrays', 'Trees', 'Graphs', 'Dynamic Programming', 'SQL'], type: 'coding' },
-  '3': { label: 'Technical', topics: ['System Design', 'DBMS', 'OS', 'Networking', 'OOP'], type: 'technical' },
-  '4': { label: 'Managerial', topics: [], type: 'interview' },
+  '3': { label: 'Technical', topics: ['Software Development', 'Database Concepts', 'SQL', 'Cloud Computing', 'Operating Systems', 'Computer Networks', 'Backend Development', 'Frontend Development', 'API Concepts', 'Object Oriented Programming', 'Data Structures', 'Algorithms', 'Debugging Skills', 'Problem Solving', 'System Design Basics', 'Technical Troubleshooting', 'Database Optimization', 'Analytical Thinking', 'Domain Specific Knowledge'], type: 'technical_ai' },
+  '4': { label: 'Communication', topics: ['Self Introduction', 'Professional Communication', 'Grammar Skills', 'Presentation Skills', 'Story Telling', 'Speaking Clarity', 'Listening Skills', 'Debate Skills', 'Confidence Evaluation', 'Professional Etiquette', 'Client Communication', 'Conflict Resolution', 'Leadership Communication', 'Public Speaking'], type: 'technical_ai' },
   '5': { label: 'HR', topics: [], type: 'interview' },
 };
 
 const ScheduleTab = ({ roundId, driveId }) => {
   const storageKey = `schedule_${driveId}_round_${roundId}`;
   const meta = ROUND_META[roundId] || ROUND_META['1'];
-  const { saveRoundSchedule, candidates, drives } = useDrives();
+  const { saveRoundSchedule, candidates, drives, submissions } = useDrives();
   const allocatedCount = candidates.filter(c => c.driveId === driveId).length;
 
+  // Check if round is locked (has submissions)
+  const isLocked = submissions.some(s => s.driveId === driveId && String(s.roundId) === String(roundId));
+
   const [saved, setSaved] = useState(false);
+  const [previewQuestions, setPreviewQuestions] = useState(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+
   const [config, setConfig] = useState(() => {
     const existing = localStorage.getItem(storageKey);
     if (existing) return JSON.parse(existing);
     return {
       startDate: '', endDate: '', startTime: '', endTime: '', duration: 60,
       topics: meta.topics.reduce((acc, t) => ({ ...acc, [t]: true }), {}),
-      positiveMarks: 4, negativeMarks: -1, totalQuestions: 30,
-      difficulty: 'Medium', numQuestions: 2,
+      positiveMarks: 4, negativeMarks: -1, totalQuestions: 15,
+      difficulty: 'Medium', numQuestions: 10,
+      cameraRequired: meta.type === 'technical_ai',
     };
   });
 
@@ -37,12 +47,18 @@ const ScheduleTab = ({ roundId, driveId }) => {
     ...prev, topics: { ...prev.topics, [topic]: !prev.topics[topic] }
   }));
 
+  const currentError = validateDateTime(config.startDate, config.startTime) || validateDateTime(config.endDate, config.endTime);
+
   const handleSave = (e) => {
     e.preventDefault();
+    if (currentError) return;
+
     // Save to localStorage for local form persistence
-    localStorage.setItem(storageKey, JSON.stringify(config));
+    const finalConfig = { ...config };
+    if (previewQuestions) finalConfig.generatedQuestions = previewQuestions;
+    localStorage.setItem(storageKey, JSON.stringify(finalConfig));
     // Publish to DriveContext so candidates can see this allocation
-    saveRoundSchedule(driveId, roundId, config);
+    saveRoundSchedule(driveId, roundId, finalConfig);
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
   };
@@ -51,10 +67,18 @@ const ScheduleTab = ({ roundId, driveId }) => {
     <div className="p-6 animate-in fade-in duration-300">
       <div className="flex items-start justify-between mb-6">
         <div>
-          <h2 className="text-xl font-bold text-white">Schedule Round {roundId}</h2>
+          <div className="flex items-center gap-3">
+            <h2 className="text-xl font-bold text-white">Schedule Round {roundId}</h2>
+            {isLocked && (
+              <span className="flex items-center gap-1.5 px-2.5 py-1 bg-red-500/10 text-red-400 border border-red-500/20 text-xs font-bold rounded-full">
+                <Lock className="w-3.5 h-3.5" /> LOCKED
+              </span>
+            )}
+          </div>
           <p className="text-slate-400 text-sm mt-1">
             {meta.label} — configure and allocate this round to candidates.
           </p>
+          {isLocked && <p className="text-red-400 text-xs mt-1">Candidates have already started this round. Configuration cannot be modified.</p>}
         </div>
         {saved && (
           <div className="flex items-center gap-2 bg-success/10 border border-success/20 text-success text-sm font-semibold px-4 py-2 rounded-xl">
@@ -65,6 +89,12 @@ const ScheduleTab = ({ roundId, driveId }) => {
       </div>
 
       <form onSubmit={handleSave}>
+        {currentError && (
+          <div className="mb-4 flex items-center gap-2 text-sm text-red-400 bg-red-500/10 p-3 rounded-lg border border-red-500/20">
+            <span className="w-4 h-4 shrink-0 flex items-center justify-center font-bold">!</span>
+            <p>{currentError}</p>
+          </div>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
 
           {/* Date & Time */}
@@ -76,28 +106,28 @@ const ScheduleTab = ({ roundId, driveId }) => {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">Start Date</label>
-                <input type="date" value={config.startDate} onChange={e => set('startDate', e.target.value)}
-                  className="w-full bg-[#0f172a] border border-white/10 rounded-lg px-3 py-2.5 text-white focus:border-primary outline-none text-sm [color-scheme:dark]" />
+                <input type="date" value={config.startDate} onChange={e => set('startDate', e.target.value)} disabled={isLocked}
+                  className="w-full bg-[#0f172a] border border-white/10 rounded-lg px-3 py-2.5 text-white focus:border-primary outline-none text-sm disabled:opacity-50 [color-scheme:dark]" />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">End Date</label>
-                <input type="date" value={config.endDate} onChange={e => set('endDate', e.target.value)}
-                  className="w-full bg-[#0f172a] border border-white/10 rounded-lg px-3 py-2.5 text-white focus:border-primary outline-none text-sm [color-scheme:dark]" />
+                <input type="date" value={config.endDate} onChange={e => set('endDate', e.target.value)} disabled={isLocked}
+                  className="w-full bg-[#0f172a] border border-white/10 rounded-lg px-3 py-2.5 text-white focus:border-primary outline-none text-sm disabled:opacity-50 [color-scheme:dark]" />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">Start Time</label>
-                <input type="time" value={config.startTime} onChange={e => set('startTime', e.target.value)}
-                  className="w-full bg-[#0f172a] border border-white/10 rounded-lg px-3 py-2.5 text-white focus:border-primary outline-none text-sm [color-scheme:dark]" />
+                <input type="time" value={config.startTime} onChange={e => set('startTime', e.target.value)} disabled={isLocked}
+                  className="w-full bg-[#0f172a] border border-white/10 rounded-lg px-3 py-2.5 text-white focus:border-primary outline-none text-sm disabled:opacity-50 [color-scheme:dark]" />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">End Time</label>
-                <input type="time" value={config.endTime} onChange={e => set('endTime', e.target.value)}
-                  className="w-full bg-[#0f172a] border border-white/10 rounded-lg px-3 py-2.5 text-white focus:border-primary outline-none text-sm [color-scheme:dark]" />
+                <input type="time" value={config.endTime} onChange={e => set('endTime', e.target.value)} disabled={isLocked}
+                  className="w-full bg-[#0f172a] border border-white/10 rounded-lg px-3 py-2.5 text-white focus:border-primary outline-none text-sm disabled:opacity-50 [color-scheme:dark]" />
               </div>
               <div className="col-span-2">
                 <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">Duration (minutes)</label>
-                <input type="number" value={config.duration} min={5} onChange={e => set('duration', e.target.value)}
-                  className="w-full bg-[#0f172a] border border-white/10 rounded-lg px-3 py-2.5 text-white focus:border-primary outline-none text-sm" />
+                <input type="number" value={config.duration} min={5} onChange={e => set('duration', e.target.value)} disabled={isLocked}
+                  className="w-full bg-[#0f172a] border border-white/10 rounded-lg px-3 py-2.5 text-white focus:border-primary outline-none text-sm disabled:opacity-50" />
               </div>
             </div>
           </div>
@@ -181,37 +211,69 @@ const ScheduleTab = ({ roundId, driveId }) => {
               </>
             )}
 
-            {meta.type === 'technical' && (
+            {meta.type === 'technical_ai' && (
               <>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Topics</label>
-                  <div className="flex flex-wrap gap-2">
+                  <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">{meta.label} Topics (AI Generation)</label>
+                  <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto pr-2 custom-scrollbar">
                     {meta.topics.map(topic => (
                       <label key={topic} className={clsx(
-                        'flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm cursor-pointer transition-all',
+                        'flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm transition-all',
+                        isLocked ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
                         config.topics[topic]
                           ? 'bg-primary/10 border-primary/40 text-primary'
                           : 'bg-black/30 border-white/5 text-slate-400 hover:border-white/20'
                       )}>
-                        <input type="checkbox" checked={!!config.topics[topic]} onChange={() => toggleTopic(topic)} className="sr-only" />
+                        <input type="checkbox" checked={!!config.topics[topic]} disabled={isLocked} onChange={() => toggleTopic(topic)} className="sr-only" />
                         {config.topics[topic] && <CheckCircle2 className="w-3.5 h-3.5" />}
                         {topic}
                       </label>
                     ))}
                   </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">Interview Format</label>
-                  <select value={config.difficulty} onChange={e => set('difficulty', e.target.value)}
-                    className="w-full bg-[#0f172a] border border-white/10 rounded-lg px-3 py-2.5 text-white focus:border-primary outline-none text-sm">
-                    <option>Panel Interview</option><option>One-on-One</option><option>Case Study</option>
-                  </select>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">Difficulty Level</label>
+                    <select value={config.difficulty} onChange={e => set('difficulty', e.target.value)} disabled={isLocked}
+                      className="w-full bg-[#0f172a] border border-white/10 rounded-lg px-3 py-2.5 text-white focus:border-primary outline-none text-sm disabled:opacity-50">
+                      <option>Easy</option><option>Moderate</option><option>Hard</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">Total Questions</label>
+                    <input type="number" value={config.totalQuestions} min={1} max={50} onChange={e => set('totalQuestions', e.target.value)} disabled={isLocked}
+                      className="w-full bg-[#0f172a] border border-white/10 rounded-lg px-3 py-2.5 text-white focus:border-primary outline-none text-sm disabled:opacity-50" />
+                  </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">No. of Interview Slots</label>
-                  <input type="number" value={config.numQuestions} min={1} onChange={e => set('numQuestions', e.target.value)}
-                    className="w-full bg-[#0f172a] border border-white/10 rounded-lg px-3 py-2.5 text-white focus:border-primary outline-none text-sm" />
+                  <label className={clsx("flex items-center gap-2 p-3 rounded-lg border text-sm transition-all", isLocked ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer', config.cameraRequired ? "bg-red-500/10 border-red-500/30 text-red-400" : "bg-black/30 border-white/5 text-slate-400")}>
+                     <input type="checkbox" checked={config.cameraRequired} disabled={isLocked} onChange={e => set('cameraRequired', e.target.checked)} className="sr-only" />
+                     <Video className="w-4 h-4" />
+                     Require Camera / Proctoring during this round
+                  </label>
                 </div>
+
+                {previewQuestions && (
+                  <div className="mt-4 border border-primary/20 rounded-xl bg-primary/5 p-4 max-h-60 overflow-y-auto custom-scrollbar">
+                    <h4 className="font-bold text-sm text-primary mb-3 sticky top-0 bg-[#0f172a] py-1 border-b border-primary/20 z-10">AI Generated Preview ({previewQuestions.length} questions)</h4>
+                    <div className="space-y-4">
+                      {previewQuestions.map((q, idx) => (
+                        <div key={idx} className="text-sm">
+                          <div className="font-medium text-white mb-1">{idx + 1}. {q.q || q.title}</div>
+                          {q.type === 'mcq' ? (
+                            <ul className="pl-4 space-y-1">
+                              {q.options.map((opt, oIdx) => (
+                                <li key={oIdx} className={clsx("text-xs", q.answer === oIdx ? "text-green-400 font-semibold" : "text-slate-400")}>• {opt}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <div className="text-xs text-blue-400 pl-4">[Coding Problem]</div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </>
             )}
 
@@ -239,14 +301,45 @@ const ScheduleTab = ({ roundId, driveId }) => {
           </div>
         </div>
 
-        <button type="submit" className={clsx(
-          'w-full flex items-center justify-center gap-2 font-bold py-3.5 rounded-xl shadow-lg transition-all text-sm',
-          saved
-            ? 'bg-success text-black'
-            : 'bg-primary hover:bg-primary/90 text-white'
-        )}>
-          {saved ? <><CheckCircle2 className="w-5 h-5" /> Configuration Saved!</> : <><Save className="w-5 h-5" /> Save Configuration</>}
-        </button>
+        {meta.type === 'technical_ai' ? (
+          <div className="flex gap-4">
+            {!isLocked && (
+              <button 
+                type="button" 
+                onClick={() => {
+                  setIsGenerating(true);
+                  setTimeout(() => {
+                  setPreviewQuestions(generateTechnicalMCQ(config.topics, parseInt(config.totalQuestions), config.difficulty));
+                    setIsGenerating(false);
+                  }, 800);
+                }}
+                className="flex-1 flex items-center justify-center gap-2 font-bold py-3.5 rounded-xl border border-primary text-primary hover:bg-primary/10 transition-all text-sm"
+              >
+                {isGenerating ? <span className="animate-pulse">Generating AI Questions...</span> : <><Sparkles className="w-5 h-5" /> {previewQuestions ? 'Regenerate Questions' : 'Generate with AI'}</>}
+              </button>
+            )}
+            
+            <button 
+              type="submit" 
+              disabled={isLocked || !!currentError || (!previewQuestions && !isLocked)}
+              className={clsx(
+                'flex-1 flex items-center justify-center gap-2 font-bold py-3.5 rounded-xl shadow-lg transition-all text-sm',
+                isLocked ? 'bg-slate-800 text-slate-500 cursor-not-allowed' :
+                saved ? 'bg-success text-black' : 
+                (!previewQuestions ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-primary hover:bg-primary/90 text-white')
+              )}>
+              {saved ? <><CheckCircle2 className="w-5 h-5" /> Approved & Saved!</> : <><Save className="w-5 h-5" /> Approve & Save</>}
+            </button>
+          </div>
+        ) : (
+          <button type="submit" disabled={isLocked || !!currentError} className={clsx(
+            'w-full flex items-center justify-center gap-2 font-bold py-3.5 rounded-xl shadow-lg transition-all text-sm',
+            isLocked ? 'bg-slate-800 text-slate-500 cursor-not-allowed' :
+            saved ? 'bg-success text-black' : 'bg-primary hover:bg-primary/90 text-white'
+          )}>
+            {saved ? <><CheckCircle2 className="w-5 h-5" /> Configuration Saved!</> : <><Save className="w-5 h-5" /> Save Configuration</>}
+          </button>
+        )}
       </form>
     </div>
   );
@@ -308,14 +401,22 @@ const CodeModal = ({ record, onClose }) => {
             <Clock3 className="w-3.5 h-3.5 text-yellow-400" />
             <span className="font-semibold">{m.runtime || record.timeTaken || '—'}</span>
           </div>
+          {m.warnings > 0 && (
+            <div className="flex items-center gap-1.5 text-red-400 ml-auto">
+              <AlertTriangle className="w-4 h-4" />
+              <span className="font-bold">{m.warnings} Warnings</span>
+            </div>
+          )}
         </div>
 
         {/* Code */}
-        <div className="flex-1 overflow-auto">
-          <pre className="p-5 font-mono text-xs text-slate-300 whitespace-pre-wrap leading-relaxed">
-            {m.codeSubmitted || '// No code captured for this submission'}
-          </pre>
-        </div>
+        {m.codeSubmitted && (
+          <div className="flex-1 overflow-auto">
+            <pre className="p-5 font-mono text-xs text-slate-300 whitespace-pre-wrap leading-relaxed">
+              {m.codeSubmitted}
+            </pre>
+          </div>
+        )}
 
         {/* Testcase results */}
         {m.questionResults && m.questionResults.length > 0 && (
@@ -329,6 +430,22 @@ const CodeModal = ({ record, onClose }) => {
                   </span>
                   <span className="text-slate-500 truncate">in: {String(qr.input).replace(/\n/g,' ').substring(0,60)}</span>
                   {qr.status !== 'Pass' && <span className="text-slate-500 shrink-0">got: <span className="text-red-300">{qr.actual || '—'}</span></span>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Warning Logs */}
+        {m.warningLogs && m.warningLogs.length > 0 && (
+          <div className="border-t border-red-500/20 bg-red-500/5 px-6 py-4 max-h-40 overflow-y-auto">
+            <p className="text-xs font-semibold text-red-400 uppercase tracking-wider mb-2">Malpractice Logs</p>
+            <div className="space-y-2">
+              {m.warningLogs.map((log, i) => (
+                <div key={i} className="flex items-start gap-3 text-xs">
+                  <span className="font-bold w-6 shrink-0 text-yellow-500">#{log.count}</span>
+                  <span className="text-slate-400 w-32 shrink-0">{new Date(log.time).toLocaleTimeString()}</span>
+                  <span className="text-red-300">{log.reason}</span>
                 </div>
               ))}
             </div>
@@ -429,16 +546,15 @@ const RecordsTab = ({ roundId }) => {
                     </td>
                     <td className="p-4">
                       <div className="flex gap-2 flex-wrap">
-                        <button onClick={() => updateCandidateStatus(c.candidateId, id, 'Shortlisted')}
+                        <button onClick={() => updateCandidateStatus(c.candidateId, id, roundId, 'Shortlisted')}
                           className="text-xs font-semibold bg-white/5 hover:bg-success/20 text-success border border-white/10 hover:border-success/30 px-3 py-1.5 rounded transition-all">Shortlist</button>
-                        <button onClick={() => updateCandidateStatus(c.candidateId, id, 'Rejected')}
+                        <button onClick={() => updateCandidateStatus(c.candidateId, id, roundId, 'Rejected')}
                           className="text-xs font-semibold bg-white/5 hover:bg-danger/20 text-danger border border-white/10 hover:border-danger/30 px-3 py-1.5 rounded transition-all">Reject</button>
-                        {isCoding && (
-                          <button onClick={() => setModalRecord(c)}
-                            className="text-xs font-semibold bg-white/5 hover:bg-blue-500/20 text-blue-400 border border-white/10 hover:border-blue-500/30 px-3 py-1.5 rounded transition-all flex items-center gap-1">
-                            <Code2 className="w-3 h-3" /> View Code
-                          </button>
-                        )}
+                        <button onClick={() => setModalRecord(c)}
+                          className="text-xs font-semibold bg-white/5 hover:bg-blue-500/20 text-blue-400 border border-white/10 hover:border-blue-500/30 px-3 py-1.5 rounded transition-all flex items-center gap-1">
+                          {isCoding ? <Code2 className="w-3 h-3" /> : <ShieldCheck className="w-3 h-3" />}
+                          {isCoding ? 'View Code' : 'View Report'}
+                        </button>
                       </div>
                     </td>
                   </tr>
